@@ -9,11 +9,15 @@ import {
 import { logger } from '../utils/logger';
 
 export async function probeGatewayReady(
-  port: number,
+  _port: number,
+  address: string = 'localhost',
   timeoutMs = 1500,
 ): Promise<boolean> {
   return await new Promise<boolean>((resolve) => {
-    const testWs = new WebSocket(`ws://localhost:${port}/ws`);
+    // 忽略自签名证书验证
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+    // 直接使用完整的地址
+    const testWs = new WebSocket(address);
     let settled = false;
 
     const resolveOnce = (value: boolean) => {
@@ -61,12 +65,14 @@ export async function probeGatewayReady(
 
 export async function waitForGatewayReady(options: {
   port: number;
+  address?: string;
   getProcessExitCode: () => number | null;
   retries?: number;
   intervalMs?: number;
 }): Promise<void> {
   const retries = options.retries ?? 2400;
   const intervalMs = options.intervalMs ?? 200;
+  const address = options.address ?? 'localhost';
 
   for (let i = 0; i < retries; i++) {
     const exitCode = options.getProcessExitCode();
@@ -76,7 +82,7 @@ export async function waitForGatewayReady(options: {
     }
 
     try {
-      const ready = await probeGatewayReady(options.port, 1500);
+      const ready = await probeGatewayReady(options.port, address, 1500);
       if (ready) {
         logger.debug(`Gateway ready after ${i + 1} attempt(s)`);
         return;
@@ -119,7 +125,7 @@ export function buildGatewayConnectFrame(options: {
       role,
       scopes,
       signedAtMs,
-      token: options.token ?? null,
+      token: (options.token && options.token.trim()) ? options.token : null,
       nonce: options.challengeNonce,
     });
     const signature = signDevicePayload(options.deviceIdentity.privateKeyPem, payload);
@@ -132,36 +138,44 @@ export function buildGatewayConnectFrame(options: {
     };
   })();
 
+  // 构建params对象
+  const params: Record<string, unknown> = {
+    minProtocol: 3,
+    maxProtocol: 3,
+    client: {
+      id: clientId,
+      displayName: 'ClawX',
+      version: '0.1.0',
+      platform: options.platform,
+      mode: clientMode,
+    },
+    caps: [],
+    role,
+    scopes,
+    device,
+  };
+
+  // 只有当token存在时才添加auth对象
+  if (options.token && options.token.trim()) {
+    params.auth = {
+      token: options.token,
+    };
+  }
+
   return {
     connectId,
     frame: {
       type: 'req',
       id: connectId,
       method: 'connect',
-      params: {
-        minProtocol: 3,
-        maxProtocol: 3,
-        client: {
-          id: clientId,
-          displayName: 'ClawX',
-          version: '0.1.0',
-          platform: options.platform,
-          mode: clientMode,
-        },
-        auth: {
-          token: options.token,
-        },
-        caps: [],
-        role,
-        scopes,
-        device,
-      },
+      params,
     },
   };
 }
 
 export async function connectGatewaySocket(options: {
   port: number;
+  address?: string;
   deviceIdentity: DeviceIdentity | null;
   platform: string;
   pendingRequests: Map<string, PendingGatewayRequest>;
@@ -170,10 +184,13 @@ export async function connectGatewaySocket(options: {
   onMessage: (message: unknown) => void;
   onCloseAfterHandshake: () => void;
 }): Promise<WebSocket> {
-  logger.debug(`Connecting Gateway WebSocket (ws://localhost:${options.port}/ws)`);
+  const address = options.address ?? 'localhost';
+  logger.debug(`Connecting Gateway WebSocket (${address})`);
 
   return await new Promise<WebSocket>((resolve, reject) => {
-    const wsUrl = `ws://localhost:${options.port}/ws`;
+    const wsUrl = address;
+    // 忽略自签名证书验证
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
     const ws = new WebSocket(wsUrl);
     let handshakeComplete = false;
     let connectId: string | null = null;

@@ -3,6 +3,9 @@
  * Manages window creation, system tray, and IPC handlers
  */
 import { app, BrowserWindow, nativeImage, session, shell } from 'electron';
+
+// 忽略自签名证书验证
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 import type { Server } from 'node:http';
 import { join } from 'path';
 import { GatewayManager } from '../gateway/manager';

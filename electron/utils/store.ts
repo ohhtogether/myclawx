@@ -31,6 +31,7 @@ export interface AppSettings {
 
   // Gateway
   gatewayAutoStart: boolean;
+  gatewayAddress: string;
   gatewayPort: number;
   gatewayToken: string;
   proxyEnabled: boolean;
@@ -71,6 +72,7 @@ const defaults: AppSettings = {
 
   // Gateway
   gatewayAutoStart: true,
+  gatewayAddress: '127.0.0.1',
   gatewayPort: 18789,
   gatewayToken: generateToken(),
   proxyEnabled: false,
@@ -115,7 +117,12 @@ async function getSettingsStore() {
  */
 export async function getSetting<K extends keyof AppSettings>(key: K): Promise<AppSettings[K]> {
   const store = await getSettingsStore();
-  return store.get(key);
+  const value = store.get(key);
+  // 打印token值（隐藏实际内容）
+  if (key === 'gatewayToken') {
+    console.log(`getSetting('gatewayToken'): ${value ? '****' : 'empty'}`);
+  }
+  return value;
 }
 
 /**

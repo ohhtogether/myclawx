@@ -57,6 +57,12 @@ export function Settings() {
     setLaunchAtStartup,
     gatewayAutoStart,
     setGatewayAutoStart,
+    gatewayAddress,
+    setGatewayAddress,
+    gatewayPort,
+    setGatewayPort,
+    gatewayToken,
+    setGatewayToken,
     proxyEnabled,
     proxyServer,
     proxyHttpServer,
@@ -79,7 +85,7 @@ export function Settings() {
     setTelemetryEnabled,
   } = useSettingsStore();
 
-  const { status: gatewayStatus, restart: restartGateway } = useGatewayStore();
+  const { status: gatewayStatus, start: startGateway, restart: restartGateway } = useGatewayStore();
   const currentVersion = useUpdateStore((state) => state.currentVersion);
   const updateSetAutoDownload = useUpdateStore((state) => state.setAutoDownload);
   const [controlUiInfo, setControlUiInfo] = useState<ControlUiInfo | null>(null);
@@ -559,6 +565,10 @@ export function Settings() {
                     )} />
                     {gatewayStatus.state}
                   </div>
+                  <Button variant="outline" size="sm" onClick={startGateway} className="rounded-full h-8 px-4 border-black/10 dark:border-white/10 bg-transparent hover:bg-black/5 dark:hover:bg-white/5">
+                    <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+                    {t('gateway.connect')}
+                  </Button>
                   <Button variant="outline" size="sm" onClick={restartGateway} className="rounded-full h-8 px-4 border-black/10 dark:border-white/10 bg-transparent hover:bg-black/5 dark:hover:bg-white/5">
                     <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
                     {t('common:actions.restart')}
@@ -603,6 +613,49 @@ export function Settings() {
                 />
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="gateway-address" className="text-[15px] font-medium text-foreground">{t('gateway.address')}</Label>
+                  <Input
+                    id="gateway-address"
+                    value={gatewayAddress}
+                    onChange={(event) => setGatewayAddress(event.target.value)}
+                    placeholder="127.0.0.1"
+                    className="h-10 rounded-xl bg-black/5 dark:bg-white/5 border-transparent"
+                  />
+                  <p className="text-[13px] text-muted-foreground">
+                    {t('gateway.addressDesc')}
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="gateway-port" className="text-[15px] font-medium text-foreground">{t('gateway.port')}</Label>
+                  <Input
+                    id="gateway-port"
+                    type="number"
+                    value={gatewayPort}
+                    onChange={(event) => setGatewayPort(Number(event.target.value))}
+                    placeholder="18789"
+                    className="h-10 rounded-xl bg-black/5 dark:bg-white/5 border-transparent"
+                  />
+                  <p className="text-[13px] text-muted-foreground">
+                    {t('gateway.portDesc')}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="gateway-token" className="text-[15px] font-medium text-foreground">{t('gateway.token')}</Label>
+                <Input
+                  id="gateway-token"
+                  value={gatewayToken}
+                  onChange={(event) => setGatewayToken(event.target.value)}
+                  placeholder="Optional"
+                  className="h-10 rounded-xl bg-black/5 dark:bg-white/5 border-transparent"
+                />
+                <p className="text-[13px] text-muted-foreground">
+                  {t('gateway.tokenDesc')}
+                </p>
+              </div>
 
               <div className="flex items-center justify-between">
                 <div>

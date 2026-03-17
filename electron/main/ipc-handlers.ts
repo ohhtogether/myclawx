@@ -1131,8 +1131,7 @@ function registerGatewayHandlers(
   // should go through this main-process proxy.
   ipcMain.handle('gateway:httpProxy', async (_, request: GatewayHttpProxyRequest) => {
     try {
-      const status = gatewayManager.getStatus();
-      const port = status.port || 18789;
+      const address = await getSetting('gatewayAddress') || '127.0.0.1';
       const path = request?.path && request.path.startsWith('/') ? request.path : '/';
       const method = (request?.method || 'GET').toUpperCase();
       const timeoutMs =
@@ -1158,7 +1157,12 @@ function registerGatewayHandlers(
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
-      const response = await proxyAwareFetch(`http://127.0.0.1:${port}${path}`, {
+      // 忽略自签名证书验证
+      process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+      // 直接使用用户提供的完整地址格式
+      // 从地址中提取基础URL，然后添加路径
+      const baseUrl = address.replace(/\/\/$/, ''); // 移除末尾的斜杠
+      const response = await proxyAwareFetch(`${baseUrl}${path}`, {
         method,
         headers,
         body,

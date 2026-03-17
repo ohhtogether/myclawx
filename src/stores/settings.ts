@@ -20,7 +20,9 @@ interface SettingsState {
 
   // Gateway
   gatewayAutoStart: boolean;
+  gatewayAddress: string;
   gatewayPort: number;
+  gatewayToken: string;
   proxyEnabled: boolean;
   proxyServer: string;
   proxyHttpServer: string;
@@ -48,7 +50,9 @@ interface SettingsState {
   setLaunchAtStartup: (value: boolean) => void;
   setTelemetryEnabled: (value: boolean) => void;
   setGatewayAutoStart: (value: boolean) => void;
+  setGatewayAddress: (address: string) => void;
   setGatewayPort: (port: number) => void;
+  setGatewayToken: (token: string) => void;
   setProxyEnabled: (value: boolean) => void;
   setProxyServer: (value: string) => void;
   setProxyHttpServer: (value: string) => void;
@@ -76,7 +80,9 @@ const defaultSettings = {
   launchAtStartup: false,
   telemetryEnabled: true,
   gatewayAutoStart: true,
+  gatewayAddress: '127.0.0.1',
   gatewayPort: 18789,
+  gatewayToken: '',
   proxyEnabled: false,
   proxyServer: '',
   proxyHttpServer: '',
@@ -140,11 +146,25 @@ export const useSettingsStore = create<SettingsState>()(
           body: JSON.stringify({ value: gatewayAutoStart }),
         }).catch(() => { });
       },
+      setGatewayAddress: (gatewayAddress) => {
+        set({ gatewayAddress });
+        void hostApiFetch('/api/settings/gatewayAddress', {
+          method: 'PUT',
+          body: JSON.stringify({ value: gatewayAddress }),
+        }).catch(() => { });
+      },
       setGatewayPort: (gatewayPort) => {
         set({ gatewayPort });
         void hostApiFetch('/api/settings/gatewayPort', {
           method: 'PUT',
           body: JSON.stringify({ value: gatewayPort }),
+        }).catch(() => { });
+      },
+      setGatewayToken: (gatewayToken) => {
+        set({ gatewayToken });
+        void hostApiFetch('/api/settings/gatewayToken', {
+          method: 'PUT',
+          body: JSON.stringify({ value: gatewayToken }),
         }).catch(() => { });
       },
       setProxyEnabled: (proxyEnabled) => set({ proxyEnabled }),

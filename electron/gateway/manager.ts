@@ -29,21 +29,16 @@ import {
 import { dispatchJsonRpcNotification, dispatchProtocolEvent } from './event-dispatch';
 import { GatewayStateController } from './state';
 import { prepareGatewayLaunchContext } from './config-sync';
-import { connectGatewaySocket, waitForGatewayReady } from './ws-client';
+import { connectGatewaySocket } from './ws-client';
 import {
-  findExistingGatewayProcess,
-  runOpenClawDoctorRepair,
   terminateOwnedGatewayProcess,
   unloadLaunchctlGatewayService,
-  waitForPortFree,
-  warmupManagedPythonReadiness,
 } from './supervisor';
 import { GatewayConnectionMonitor } from './connection-monitor';
 import { GatewayLifecycleController, LifecycleSupersededError } from './lifecycle-controller';
 import { launchGatewayProcess } from './process-launcher';
 import { GatewayRestartController } from './restart-controller';
 import { classifyGatewayStderrMessage, recordGatewayStartupStderrLine } from './startup-stderr';
-import { runGatewayStartupSequence } from './startup-orchestrator';
 
 export interface GatewayStatus {
   state: GatewayLifecycleState;
@@ -177,8 +172,8 @@ export class GatewayManager extends EventEmitter {
     }
 
     this.startLock = true;
-    const startEpoch = this.lifecycleController.bump('start');
-    logger.info(`Gateway start requested (port=${this.status.port})`);
+    this.lifecycleController.bump('start');
+    logger.info(`Gateway start requested`);
     this.lastSpawnSummary = null;
     this.shouldReconnect = true;
 
@@ -196,67 +191,25 @@ export class GatewayManager extends EventEmitter {
     this.reconnectAttempts = 0;
     this.setStatus({ state: 'starting', reconnectAttempts: 0 });
 
-    // Check if Python environment is ready (self-healing) asynchronously.
-    // Fire-and-forget: only needs to run once, not on every retry.
-    warmupManagedPythonReadiness();
-
     try {
-      await runGatewayStartupSequence({
-        port: this.status.port,
-        ownedPid: this.process?.pid,
-        shouldWaitForPortFree: process.platform === 'win32',
-        resetStartupStderrLines: () => {
-          this.recentStartupStderrLines = [];
-        },
-        getStartupStderrLines: () => this.recentStartupStderrLines,
-        assertLifecycle: (phase) => {
-          this.lifecycleController.assert(startEpoch, phase);
-        },
-        findExistingGateway: async (port, ownedPid) => {
-          return await findExistingGatewayProcess({ port, ownedPid });
-        },
-        connect: async (port, externalToken) => {
-          await this.connect(port, externalToken);
-        },
-        onConnectedToExistingGateway: () => {
-          this.ownsProcess = false;
-          this.setStatus({ pid: undefined });
-          this.startHealthCheck();
-        },
-        waitForPortFree: async (port) => {
-          await waitForPortFree(port);
-        },
-        startProcess: async () => {
-          await this.startProcess();
-        },
-        waitForReady: async (port) => {
-          await waitForGatewayReady({
-            port,
-            getProcessExitCode: () => this.processExitCode,
-          });
-        },
-        onConnectedToManagedGateway: () => {
-          this.startHealthCheck();
-          logger.debug('Gateway started successfully');
-        },
-        runDoctorRepair: async () => await runOpenClawDoctorRepair(),
-        onDoctorRepairSuccess: () => {
-          this.setStatus({ state: 'starting', error: undefined, reconnectAttempts: 0 });
-        },
-        delay: async (ms) => {
-          await new Promise((resolve) => setTimeout(resolve, ms));
-        },
-      });
+      // Connect directly to the configured gateway
+      const address = await import('../utils/store').then(({ getSetting }) => getSetting('gatewayAddress')).catch(() => '127.0.0.1');
+      logger.info(`Connecting to Gateway at ${address}`);
+      await this.connect(0); // 端口参数不再使用，直接使用完整地址
+      this.ownsProcess = false;
+      this.setStatus({ pid: undefined, port: 0 }); // 更新port为0，表示使用完整地址
+      this.startHealthCheck();
+      logger.debug('Connected to Gateway successfully');
     } catch (error) {
       if (error instanceof LifecycleSupersededError) {
         logger.debug(error.message);
         return;
       }
       logger.error(
-        `Gateway start failed (port=${this.status.port}, reconnectAttempts=${this.reconnectAttempts}, spawn=${this.lastSpawnSummary ?? 'n/a'})`,
+        `Gateway start failed (reconnectAttempts=${this.reconnectAttempts})`,
         error
       );
-      this.setStatus({ state: 'error', error: String(error) });
+      this.setStatus({ state: 'error', port: 0, error: String(error) });
       throw error;
     } finally {
       this.startLock = false;
@@ -324,7 +277,7 @@ export class GatewayManager extends EventEmitter {
     clearPendingGatewayRequests(this.pendingRequests, new Error('Gateway stopped'));
 
     this.restartController.resetDeferredRestart();
-    this.setStatus({ state: 'stopped', error: undefined, pid: undefined, connectedAt: undefined, uptime: undefined });
+    this.setStatus({ state: 'stopped', port: 0, error: undefined, pid: undefined, connectedAt: undefined, uptime: undefined });
   }
 
   /**
@@ -608,18 +561,36 @@ export class GatewayManager extends EventEmitter {
   /**
    * Connect WebSocket to Gateway
    */
-  private async connect(port: number, _externalToken?: string): Promise<void> {
+  private async connect(_port: number, _externalToken?: string): Promise<void> {
+    const address = await import('../utils/store').then(({ getSetting }) => getSetting('gatewayAddress')).catch(() => '127.0.0.1');
+    const port = await import('../utils/store').then(({ getSetting }) => getSetting('gatewayPort')).catch(() => 18789);
+
+    let fullAddress = address;
+
+    const hostPart = address.replace(/^wss?:\/\//, '');
+    if (!hostPart.includes(':')) {
+      const protocol = address.startsWith('ws://') ? 'ws://' : (address.startsWith('wss://') ? 'wss://' : 'ws://');
+      fullAddress = `${protocol}${hostPart}:${port}`;
+    }
+
+    logger.debug(`Connecting to Gateway (address=${address}, port=${port}, fullAddress=${fullAddress})`);
+
     this.ws = await connectGatewaySocket({
-      port,
+      port: 0,
+      address: fullAddress,
       deviceIdentity: this.deviceIdentity,
       platform: process.platform,
       pendingRequests: this.pendingRequests,
-      getToken: async () => await import('../utils/store').then(({ getSetting }) => getSetting('gatewayToken')),
+      getToken: async () => {
+        const token = await import('../utils/store').then(({ getSetting }) => getSetting('gatewayToken'));
+        logger.debug(`Gateway token: ${token ? '****' : 'empty'}`);
+        return token;
+      },
       onHandshakeComplete: (ws) => {
         this.ws = ws;
         this.setStatus({
           state: 'running',
-          port,
+          port: 0,
           connectedAt: Date.now(),
         });
         this.startPing();
@@ -629,7 +600,7 @@ export class GatewayManager extends EventEmitter {
       },
       onCloseAfterHandshake: () => {
         if (this.status.state === 'running') {
-          this.setStatus({ state: 'stopped' });
+          this.setStatus({ state: 'stopped', port: 0 });
           this.scheduleReconnect();
         }
       },
@@ -725,6 +696,7 @@ export class GatewayManager extends EventEmitter {
       logger.error(`Gateway reconnect failed: max attempts reached (${decision.maxAttempts})`);
       this.setStatus({
         state: 'error',
+        port: 0,
         error: 'Failed to reconnect after maximum attempts',
         reconnectAttempts: this.reconnectAttempts
       });
@@ -737,6 +709,7 @@ export class GatewayManager extends EventEmitter {
 
     this.setStatus({
       state: 'reconnecting',
+      port: 0,
       reconnectAttempts: this.reconnectAttempts
     });
     const scheduledEpoch = this.lifecycleController.getCurrentEpoch();

@@ -28,6 +28,14 @@ function patchTouchesLaunchAtStartup(patch: Partial<AppSettings>): boolean {
   return Object.prototype.hasOwnProperty.call(patch, 'launchAtStartup');
 }
 
+function patchTouchesGateway(patch: Partial<AppSettings>): boolean {
+  return Object.keys(patch).some((key) => (
+    key === 'gatewayAddress' ||
+    key === 'gatewayPort' ||
+    key === 'gatewayToken'
+  ));
+}
+
 export async function handleSettingsRoutes(
   req: IncomingMessage,
   res: ServerResponse,
@@ -51,6 +59,12 @@ export async function handleSettingsRoutes(
       }
       if (patchTouchesLaunchAtStartup(patch)) {
         await syncLaunchAtStartupSettingFromStore();
+      }
+      if (patchTouchesGateway(patch)) {
+        // When gateway settings change, we need to recheck connection
+        if (ctx.gatewayManager.getStatus().state === 'running') {
+          await ctx.gatewayManager.restart();
+        }
       }
       sendJson(res, 200, { success: true });
     } catch (error) {
@@ -86,6 +100,16 @@ export async function handleSettingsRoutes(
       }
       if (key === 'launchAtStartup') {
         await syncLaunchAtStartupSettingFromStore();
+      }
+      if (
+        key === 'gatewayAddress' ||
+        key === 'gatewayPort' ||
+        key === 'gatewayToken'
+      ) {
+        // When gateway settings change, we need to recheck connection
+        if (ctx.gatewayManager.getStatus().state === 'running') {
+          await ctx.gatewayManager.restart();
+        }
       }
       sendJson(res, 200, { success: true });
     } catch (error) {

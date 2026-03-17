@@ -99,9 +99,7 @@ let transportConfig: ApiClientTransportConfig = {
   ],
 };
 
-type GatewayStatusLike = {
-  port?: unknown;
-};
+
 
 type HttpTransportOptions = {
   endpointResolver: () => Promise<string> | string;
@@ -144,30 +142,29 @@ function normalizeGatewayRpcEnvelope(value: unknown): { success: boolean; result
   return { success: true, result: value };
 }
 
-let cachedGatewayPort: { port: number; expiresAt: number } | null = null;
+
 const transportBackoffUntil: Partial<Record<Exclude<TransportKind, 'ipc'>, number>> = {};
 const SLOW_REQUEST_THRESHOLD_MS = 800;
 
-async function resolveGatewayPort(): Promise<number> {
-  const now = Date.now();
-  if (cachedGatewayPort && cachedGatewayPort.expiresAt > now) {
-    return cachedGatewayPort.port;
+async function resolveGatewayAddress(): Promise<string> {
+  try {
+    const address = await invokeViaIpc<string | null>('settings:get', [{ key: 'gatewayAddress' }]);
+    return address || '127.0.0.1';
+  } catch {
+    return '127.0.0.1';
   }
-
-  const status = await invokeViaIpc<GatewayStatusLike>('gateway:status', []);
-  const port = typeof status?.port === 'number' && status.port > 0 ? status.port : 18789;
-  cachedGatewayPort = { port, expiresAt: now + 5000 };
-  return port;
 }
 
 export async function resolveDefaultGatewayHttpBaseUrl(): Promise<string> {
-  const port = await resolveGatewayPort();
-  return `http://127.0.0.1:${port}`;
+  const address = await resolveGatewayAddress();
+  // 直接使用用户提供的完整地址格式
+  return address;
 }
 
 export async function resolveDefaultGatewayWsUrl(): Promise<string> {
-  const port = await resolveGatewayPort();
-  return `ws://127.0.0.1:${port}/ws`;
+  const address = await resolveGatewayAddress();
+  // 直接使用用户提供的完整地址格式
+  return address;
 }
 
 class TransportUnsupportedError extends Error {
